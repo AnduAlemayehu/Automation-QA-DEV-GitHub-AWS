@@ -1,0 +1,17 @@
+{
+  "english": {
+    "label": "English",
+    "option": "English",
+    "home": "In-Play",
+    "myMarkets": "My Markets",
+    "exposure": "Exposure:"
+  },
+  "spanish": {
+    "label": "Spanish",
+    "option": "Inglés",
+    "home": "En Juego",
+    "inPlay": "En Juego",
+    "sport": "Fútbol",
+    "exposure": "Exposición:"
+  }
+}

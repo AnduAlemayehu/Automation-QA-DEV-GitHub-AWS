@@ -1,0 +1,29 @@
+{
+  "name": "automation-qa",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {},
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/multimatrixlimited/Automation-QA.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "bugs": {
+    "url": "https://github.com/multimatrixlimited/Automation-QA/issues"
+  },
+  "homepage": "https://github.com/multimatrixlimited/Automation-QA#readme",
+  "devDependencies": {
+    "@playwright/test": "^1.58.2",
+    "@types/node": "^25.5.2",
+    "allure-commandline": "^2.37.0",
+    "allure-playwright": "^3.6.0"
+  },
+  "dependencies": {
+    "dotenv": "^18.0.10",
+    "xlsx": "^0.18.5"
+  }
+}

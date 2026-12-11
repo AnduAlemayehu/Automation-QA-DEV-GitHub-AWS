@@ -1,0 +1,598 @@
+trigger:
+  branches:
+    include:
+      - dev
+      - sit
+      - idp
+      - prod
+
+pr: none
+
+variables:
+  - group: aws-credentials
+
+  - name: regionName
+    value: "eu-west-1"
+
+  - name: s3Bucket
+    value: "automation-qa-allure-reports"
+
+  - name: nodeVersion
+    value: "20.x"
+
+  - name: TEST_ENV
+    value: "unknown"
+
+  - name: TEST_EXIT_CODE
+    value: "1"
+
+  - name: REPORT_GENERATION_EXIT_CODE
+    value: "1"
+
+  - name: ALLURE_LATEST_URL
+    value: "unknown"
+
+stages:
+  - stage: Run_Automation_And_Publish_Allure
+    displayName: "Run automation and publish Allure report"
+
+    jobs:
+      - job: Playwright_Allure
+        displayName: "Playwright + Allure + S3 publish"
+
+        pool:
+          vmImage: "ubuntu-24.04"
+
+        steps:
+          # ==========================================================
+          # CHECKOUT
+          # ==========================================================
+
+          - checkout: self
+            fetchDepth: 1
+
+          # ==========================================================
+          # NODE.JS
+          # ==========================================================
+
+          - task: NodeTool@0
+            displayName: "Use Node.js $(nodeVersion)"
+            inputs:
+              versionSpec: "$(nodeVersion)"
+
+          # ==========================================================
+          # INSTALL NPM DEPENDENCIES
+          # ==========================================================
+
+          - script: |
+              set -euo pipefail
+
+              node --version
+              npm --version
+
+              npm ci
+            displayName: "Install npm dependencies"
+
+          # ==========================================================
+          # CHECK ALLURE INSTALLATION
+          # ==========================================================
+
+          - script: |
+              set -euo pipefail
+
+              echo "Checking Allure packages..."
+
+              npm ls allure-commandline allure-playwright
+
+              echo "Checking Allure CLI..."
+
+              npx allure-commandline --version
+            displayName: "Check Allure installation"
+
+          # ==========================================================
+          # INSTALL PLAYWRIGHT BROWSERS
+          # ==========================================================
+
+          - script: |
+              set -euo pipefail
+
+              echo "Disk space before browser installation:"
+              df -h
+              df -ih
+
+              npx playwright install --with-deps chromium
+
+              echo "Disk space after browser installation:"
+              df -h
+              df -ih
+            displayName: "Install Playwright browsers"
+
+          # ==========================================================
+          # CHECK PLAYWRIGHT
+          # ==========================================================
+
+          - script: |
+              set -euo pipefail
+
+              npx playwright --version
+            displayName: "Check Playwright"
+
+          # ==========================================================
+          # RUN PLAYWRIGHT TESTS
+          # ==========================================================
+
+          - script: |
+              set +e
+
+              BRANCH_NAME="$(Build.SourceBranchName)"
+
+              case "$BRANCH_NAME" in
+                dev|sit|idp|prod)
+                  export TEST_ENV="$BRANCH_NAME"
+                  ;;
+                *)
+                  echo "Unsupported branch: $BRANCH_NAME"
+                  echo "##vso[task.logissue type=error]Unsupported branch"
+                  echo "##vso[task.setvariable variable=TEST_EXIT_CODE]1"
+                  exit 0
+                  ;;
+              esac
+
+              echo "Running tests for TEST_ENV=$TEST_ENV"
+
+              echo "##vso[task.setvariable variable=TEST_ENV]$TEST_ENV"
+
+              npx playwright test
+
+              TEST_RESULT=$?
+
+              echo "Playwright exit code: $TEST_RESULT"
+
+              echo "##vso[task.setvariable variable=TEST_EXIT_CODE]$TEST_RESULT"
+
+              # Continue so Allure can be generated even if tests fail.
+              exit 0
+            displayName: "Run Playwright tests"
+            env:
+              CI: "true"
+
+              DEV_USERNAME: $(DEV_USERNAME)
+              DEV_PASSWORD: $(DEV_PASSWORD)
+              DEV_NEWPASSWORD: $(DEV_NEWPASSWORD)
+
+              SIT_USERNAME: $(SIT_USERNAME)
+              SIT_PASSWORD: $(SIT_PASSWORD)
+              SIT_NEWPASSWORD: $(SIT_NEWPASSWORD)
+              IDP_USERNAME: $(IDP_USERNAME)
+              IDP_PASSWORD: $(IDP_PASSWORD)
+              IDP_NEWPASSWORD: $(IDP_NEWPASSWORD)
+
+          # ==========================================================
+          # WRITE ALLURE ENVIRONMENT METADATA
+          # ==========================================================
+
+          - script: |
+              set -euo pipefail
+
+              RESULTS_DIR="allure-results"
+
+              mkdir -p "$RESULTS_DIR"
+
+              echo "Reading Allure result files..."
+
+              node <<'NODE'
+              const fs = require('fs');
+              const path = require('path');
+
+              const resultsDir = 'allure-results';
+
+              const platforms = new Set();
+              const versions = new Set();
+              const suites = new Set();
+
+              if (!fs.existsSync(resultsDir)) {
+                console.log(
+                  'Allure results directory does not exist.'
+                );
+              } else {
+                const files = fs
+                  .readdirSync(resultsDir)
+                  .filter((file) =>
+                    file.endsWith('-result.json')
+                  );
+
+                console.log(
+                  `Found ${files.length} Allure result file(s).`
+                );
+
+                for (const file of files) {
+                  const filePath = path.join(resultsDir, file);
+
+                  let result;
+
+                  try {
+                    result = JSON.parse(
+                      fs.readFileSync(filePath, 'utf8')
+                    );
+                  } catch (error) {
+                    console.log(
+                      `Warning: unable to parse ${file}: ` +
+                      `${error.message}`
+                    );
+
+                    continue;
+                  }
+
+                  for (const label of result.labels || []) {
+                    if (
+                      label.name === 'suite' &&
+                      label.value
+                    ) {
+                      const suiteName = String(label.value);
+
+                      suites.add(suiteName);
+
+                      const match = suiteName.match(
+                        /^(Desktop|Mobile)\s+(V\d+)\s+Testing$/i
+                      );
+
+                      if (match) {
+                        platforms.add(
+                          match[1].toLowerCase() === 'desktop'
+                            ? 'Desktop'
+                            : 'Mobile'
+                        );
+
+                        versions.add(
+                          match[2].toUpperCase()
+                        );
+                      }
+                    }
+                  }
+
+                  for (const parameter of result.parameters || []) {
+                    if (
+                      !parameter.name ||
+                      parameter.value === undefined ||
+                      parameter.value === null
+                    ) {
+                      continue;
+                    }
+
+                    const parameterName =
+                      String(parameter.name).toLowerCase();
+
+                    const parameterValue =
+                      String(parameter.value);
+
+                    if (
+                      parameterName === 'platform' &&
+                      (
+                        parameterValue.toLowerCase() === 'desktop' ||
+                        parameterValue.toLowerCase() === 'mobile'
+                      )
+                    ) {
+                      platforms.add(
+                        parameterValue.toLowerCase() === 'desktop'
+                          ? 'Desktop'
+                          : 'Mobile'
+                      );
+                    }
+
+                    if (
+                      parameterName === 'ui version' &&
+                      /^v\d+$/i.test(parameterValue)
+                    ) {
+                      versions.add(
+                        parameterValue.toUpperCase()
+                      );
+                    }
+                  }
+                }
+              }
+
+              const environment = [
+                `Environment=${process.env.TEST_ENV || 'Unknown'}`,
+                `Branch=${process.env.BRANCH_NAME || 'Unknown'}`,
+                `Build_ID=${process.env.BUILD_ID || 'Unknown'}`,
+                `Build_Number=${process.env.BUILD_NUMBER || 'Unknown'}`,
+                `Pipeline=${process.env.PIPELINE_NAME || 'Unknown'}`,
+                'Browser=Chromium',
+                'Platform=Desktop and Mobile',
+                `Detected_Platforms=${
+                  [...platforms].sort().join(', ') || 'Unknown'
+                }`,
+                `Detected_UI_Versions=${
+                  [...versions].sort().join(', ') || 'Unknown'
+                }`,
+                `Allure_Suites=${
+                  [...suites].sort().join(' | ') || 'Unknown'
+                }`,
+              ].join('\n') + '\n';
+
+              fs.writeFileSync(
+                path.join(
+                  resultsDir,
+                  'environment.properties'
+                ),
+                environment
+              );
+
+              console.log(
+                'Generated allure-results/environment.properties:'
+              );
+
+              console.log(environment);
+              NODE
+            displayName: "Write Allure environment metadata"
+            condition: always()
+            env:
+              TEST_ENV: $(TEST_ENV)
+              BRANCH_NAME: $(Build.SourceBranchName)
+              BUILD_ID: $(Build.BuildId)
+              BUILD_NUMBER: $(Build.BuildNumber)
+              PIPELINE_NAME: $(Build.DefinitionName)
+
+          # ==========================================================
+          # GENERATE ALLURE REPORT
+          # ==========================================================
+
+          - script: |
+              set +e
+
+              mkdir -p allure-results
+              mkdir -p allure-report
+
+              echo "Allure result files:"
+              find allure-results -maxdepth 1 -type f -print || true
+
+              echo "Generating Allure report..."
+
+              npx allure-commandline generate \
+                allure-results \
+                --clean \
+                -o allure-report
+
+              ALLURE_RESULT=$?
+
+              echo "Allure command exit code: $ALLURE_RESULT"
+
+              if [ "$ALLURE_RESULT" -eq 0 ] && [ -f "allure-report/index.html" ]; then
+                echo "Allure report generated successfully."
+                echo "##vso[task.setvariable variable=REPORT_GENERATION_EXIT_CODE]0"
+              else
+                echo "Allure report generation failed."
+                echo "##vso[task.logissue type=error]Allure report generation failed."
+                echo "##vso[task.setvariable variable=REPORT_GENERATION_EXIT_CODE]1"
+
+                cat > allure-report/index.html <<'HTML'
+              <!doctype html>
+              <html>
+              <head>
+                <meta charset="utf-8">
+                <title>Allure report generation failed</title>
+              </head>
+              <body>
+                <h1>Allure report generation failed</h1>
+                <p>
+                  Check the Azure DevOps log for the report generation error.
+                </p>
+              </body>
+              </html>
+              HTML
+              fi
+
+              # Allow later steps to publish diagnostics.
+              exit 0
+            displayName: "Generate Allure report"
+            condition: always()
+
+          # ==========================================================
+          # PUBLISH ALLURE PIPELINE ARTIFACT
+          # ==========================================================
+
+          - task: PublishPipelineArtifact@1
+            displayName: "Publish Allure report"
+            condition: always()
+            inputs:
+              targetPath: "allure-report"
+              artifact: "allure-report-$(Build.SourceBranchName)"
+              publishLocation: "pipeline"
+
+          # ==========================================================
+          # UPLOAD REPORT TO S3 AND INVALIDATE CLOUDFRONT
+          # ==========================================================
+
+          - script: |
+              set -euo pipefail
+
+              BUCKET="$(s3Bucket)"
+              BUILD_ID="$(Build.BuildId)"
+              BRANCH_NAME="$(Build.SourceBranchName)"
+
+              case "$BRANCH_NAME" in
+                dev)
+                  ENV_NAME="dev"
+                  DIST_ID="E3IPP2HP25QNUD"
+                  DOMAIN="dev-automation-qa.bookiekit.net"
+                  ;;
+
+                sit)
+                  ENV_NAME="sit"
+                  DIST_ID="E3IPP2HP25QNUD"
+                  DOMAIN="dev-automation-qa.bookiekit.net"
+                  ;;
+                idp)
+                  ENV_NAME="idp"
+                  DIST_ID="E3IPP2HP25QNUD"
+                  DOMAIN="dev-automation-qa.bookiekit.net"
+                  ;;
+                prod)
+                  ENV_NAME="prod"
+                  DIST_ID="REPLACE_WITH_PROD_DISTRIBUTION_ID"
+                  DOMAIN="automation-qa.bookiekit.net"
+                  ;;
+
+                *)
+                  echo "Unsupported branch: $BRANCH_NAME"
+                  exit 1
+                  ;;
+              esac
+
+              BUILD_PREFIX="${ENV_NAME}/${BUILD_ID}"
+              LATEST_PREFIX="${ENV_NAME}/latest"
+
+              if [ ! -f "allure-report/index.html" ]; then
+                echo "Allure report index is missing."
+                exit 1
+              fi
+
+              echo "Uploading build-specific Allure report..."
+
+              aws s3 sync \
+                allure-report \
+                "s3://${BUCKET}/${BUILD_PREFIX}/"
+
+              echo "Uploading latest Allure report..."
+
+              aws s3 sync \
+                allure-report \
+                "s3://${BUCKET}/${LATEST_PREFIX}/"
+
+              if [ "$DIST_ID" = "REPLACE_WITH_PROD_DISTRIBUTION_ID" ]; then
+                echo "Production CloudFront distribution ID is not configured."
+                echo "S3 upload succeeded, but production invalidation was skipped."
+                echo "##vso[task.logissue type=warning]Configure the production CloudFront distribution ID."
+              else
+                echo "Creating CloudFront invalidation..."
+
+                aws cloudfront create-invalidation \
+                  --distribution-id "$DIST_ID" \
+                  --paths \
+                    "/${LATEST_PREFIX}" \
+                    "/${LATEST_PREFIX}/" \
+                    "/${LATEST_PREFIX}/index.html" \
+                    "/${LATEST_PREFIX}/*"
+              fi
+
+              REPORT_URL="https://${DOMAIN}/${LATEST_PREFIX}/index.html"
+
+              echo "Allure report: ${REPORT_URL}"
+
+              echo "##vso[task.setvariable variable=ALLURE_LATEST_URL]${REPORT_URL}"
+            displayName: "Upload to S3 + Invalidate CloudFront"
+            condition: always()
+            env:
+              AWS_ACCESS_KEY_ID: $(AWS_ACCESS_KEY_ID)
+              AWS_SECRET_ACCESS_KEY: $(AWS_SECRET_ACCESS_KEY)
+              AWS_DEFAULT_REGION: $(regionName)
+
+          # ==========================================================
+          # FINALIZE PIPELINE STATUS
+          # ==========================================================
+
+          - script: |
+              set -euo pipefail
+
+              echo "Environment: $(TEST_ENV)"
+              echo "Playwright exit code: $(TEST_EXIT_CODE)"
+              echo "Allure generation exit code: $(REPORT_GENERATION_EXIT_CODE)"
+              echo "Allure report: $(ALLURE_LATEST_URL)"
+
+              REPORT="playwright-report.json"
+
+              if [ ! -f "$REPORT" ]; then
+                echo "##vso[task.logissue type=error]Playwright JSON report is missing."
+                exit 1
+              fi
+
+              node <<'NODE'
+              const fs = require('fs');
+
+              const report = JSON.parse(
+                fs.readFileSync(
+                  'playwright-report.json',
+                  'utf8'
+                )
+              );
+
+              const counts = {
+                passed: 0,
+                failed: 0,
+                flaky: 0,
+                skipped: 0,
+                other: 0
+              };
+
+              function visitSuite(suite) {
+                for (const spec of suite.specs || []) {
+                  for (const test of spec.tests || []) {
+                    switch (test.status) {
+                      case 'expected':
+                        counts.passed++;
+                        break;
+
+                      case 'flaky':
+                        counts.flaky++;
+                        break;
+
+                      case 'skipped':
+                        counts.skipped++;
+                        break;
+
+                      case 'unexpected':
+                        counts.failed++;
+                        break;
+
+                      default:
+                        counts.other++;
+                        break;
+                    }
+                  }
+                }
+
+                for (const child of suite.suites || []) {
+                  visitSuite(child);
+                }
+              }
+
+              for (const suite of report.suites || []) {
+                visitSuite(suite);
+              }
+
+              console.log('Final Playwright test counts:');
+              console.log(JSON.stringify(counts, null, 2));
+
+              console.log(
+                `##vso[task.setvariable variable=PASSED_TEST_COUNT]${counts.passed}`
+              );
+
+              console.log(
+                `##vso[task.setvariable variable=FAILED_TEST_COUNT]${counts.failed}`
+              );
+
+              console.log(
+                `##vso[task.setvariable variable=FLAKY_TEST_COUNT]${counts.flaky}`
+              );
+
+              if (counts.passed === 0) {
+                console.error(
+                  '##vso[task.logissue type=error]Zero tests passed. Pipeline must fail.'
+                );
+
+                process.exit(1);
+              }
+
+              console.log(
+                'At least one test passed. Test failures/flakiness will be reported.'
+              );
+              NODE
+
+              if [ "$(REPORT_GENERATION_EXIT_CODE)" != "0" ]; then
+                echo "##vso[task.logissue type=error]Allure report generation did not succeed."
+                exit 1
+              fi
+
+              echo "Pipeline test threshold satisfied."
+            displayName: "Finalize based on test results"
+            condition: always()

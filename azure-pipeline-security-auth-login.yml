@@ -1,0 +1,56 @@
+trigger: none
+pr: none
+
+variables:
+  - group: dev-cred
+
+  - name: nodeVersion
+    value: "20.x"
+
+pool:
+  vmImage: "ubuntu-latest"
+
+stages:
+  - stage: DEV_Authenticated_Login_Check
+    displayName: "DEV - Authenticated Login Check"
+
+    jobs:
+      - job: Desktop_Login
+        displayName: "Playwright - Desktop Login"
+        timeoutInMinutes: 30
+
+        steps:
+          - checkout: self
+            fetchDepth: 1
+
+          - task: NodeTool@0
+            displayName: "Use Node.js $(nodeVersion)"
+            inputs:
+              versionSpec: "$(nodeVersion)"
+
+          - script: |
+              set -e
+              npm ci
+            displayName: "Install npm dependencies"
+
+          - script: |
+              set -e
+              npx playwright install --with-deps chromium
+            displayName: "Install Chromium"
+
+          - script: |
+              set -e
+
+              echo "Running authenticated DEV market security flow"
+              echo "TEST_ENV=dev"
+
+              npx playwright test \
+                tests/security/desktop/market-page-load.security.spec.ts \
+                --project=security-desktop \
+                --workers=1
+            displayName: "Run authenticated desktop market security flow"
+            env:
+              TEST_ENV: dev
+              DEV_USERNAME: $(DAST_USERNAME)
+              DEV_PASSWORD: $(DAST_PASSWORD)
+              CI: "true"

@@ -1,0 +1,7 @@
+[
+  {
+    "testName": "Bet placement updates exposure without page refresh",
+    "stake": "100",
+    "stakeSize100": "100"
+  }
+]

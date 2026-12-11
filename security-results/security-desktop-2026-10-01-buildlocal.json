@@ -1,0 +1,124 @@
+{
+  "target": "https://dev-desktop.freedemokit.com/login",
+  "generatedAt": "2026-10-01T15:42:06.546Z",
+  "buildId": "local",
+  "authenticated": true,
+  "summary": {
+    "totalFindings": 15,
+    "browserConsoleIssues": 4,
+    "javascriptErrors": 0,
+    "requestFailures": 9,
+    "http4xx": 2,
+    "http5xx": 0,
+    "websocketOpens": 2,
+    "websocketErrors": 0,
+    "websocketCloses": 1
+  },
+  "findings": [
+    {
+      "type": "http-error",
+      "severity": "warning",
+      "url": "https://s3.eu-west-1.amazonaws.com/dev-assets.sadmincontrol.com/freedemokit.com/footer.html",
+      "status": 400,
+      "message": "HTTP 400"
+    },
+    {
+      "type": "browser-console",
+      "severity": "error",
+      "message": "Failed to load resource: the server responded with a status of 400 (Bad Request)"
+    },
+    {
+      "type": "browser-console",
+      "severity": "error",
+      "message": "ERROR HttpErrorResponse"
+    },
+    {
+      "type": "request-failed",
+      "severity": "error",
+      "url": "https://s3.eu-west-1.amazonaws.com/dev-assets.sadmincontrol.com/freedemokit.com/logo_light.png",
+      "message": "net::ERR_BLOCKED_BY_ORB"
+    },
+    {
+      "type": "request-failed",
+      "severity": "error",
+      "url": "https://dev-market.sadmincontrol.com/bf/current-user-order",
+      "message": "net::ERR_ABORTED"
+    },
+    {
+      "type": "request-failed",
+      "severity": "error",
+      "url": "https://dev-api.sadmincontrol.com/v1/user/wallets",
+      "message": "net::ERR_ABORTED"
+    },
+    {
+      "type": "request-failed",
+      "severity": "error",
+      "url": "https://dev-desktop.freedemokit.com/chunk-XQZVHRXO.js",
+      "message": "net::ERR_ABORTED"
+    },
+    {
+      "type": "request-failed",
+      "severity": "error",
+      "url": "https://dev-desktop.freedemokit.com/chunk-DMW6OX62.js",
+      "message": "net::ERR_ABORTED"
+    },
+    {
+      "type": "request-failed",
+      "severity": "error",
+      "url": "https://dev-api.sadmincontrol.com/v1/api/my_payment_requests",
+      "message": "net::ERR_ABORTED"
+    },
+    {
+      "type": "http-error",
+      "severity": "warning",
+      "url": "https://s3.eu-west-1.amazonaws.com/dev-assets.sadmincontrol.com/freedemokit.com/footer.html",
+      "status": 400,
+      "message": "HTTP 400"
+    },
+    {
+      "type": "browser-console",
+      "severity": "error",
+      "message": "Failed to load resource: the server responded with a status of 400 (Bad Request)"
+    },
+    {
+      "type": "request-failed",
+      "severity": "error",
+      "url": "https://s3.eu-west-1.amazonaws.com/dev-assets.sadmincontrol.com/freedemokit.com/logo_light.png",
+      "message": "net::ERR_BLOCKED_BY_ORB"
+    },
+    {
+      "type": "browser-console",
+      "severity": "error",
+      "message": "ERROR HttpErrorResponse"
+    },
+    {
+      "type": "request-failed",
+      "severity": "error",
+      "url": "https://dev-market.sadmincontrol.com/bf/event-type-markets/4",
+      "message": "net::ERR_ABORTED"
+    },
+    {
+      "type": "request-failed",
+      "severity": "error",
+      "url": "https://dev-market.sadmincontrol.com/bf/current-user-order",
+      "message": "net::ERR_ABORTED"
+    }
+  ],
+  "websocketEvents": [
+    {
+      "type": "websocket-open",
+      "severity": "info",
+      "url": "wss://dev-feed-rust.sadmincontrol.com/ws/e93e61b561aa4922a650b2a51faeb7dc"
+    },
+    {
+      "type": "websocket-close",
+      "severity": "info",
+      "url": "wss://dev-feed-rust.sadmincontrol.com/ws/e93e61b561aa4922a650b2a51faeb7dc"
+    },
+    {
+      "type": "websocket-open",
+      "severity": "info",
+      "url": "wss://dev-feed-rust.sadmincontrol.com/ws/448f6fee2a804d8481be1bc07497f35a"
+    }
+  ]
+}

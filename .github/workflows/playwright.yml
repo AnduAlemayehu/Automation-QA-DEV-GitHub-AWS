@@ -1,0 +1,269 @@
+name: DEV Playwright + Allure + AWS
+
+on:
+  # GitHub scheduled workflows must be present on the repository's default branch.
+  # The workflow checks out the DEV source branch below.
+  schedule:
+    - cron: "17 6 * * *" # Daily at 06:17 UTC / 09:17 Ethiopia time
+  workflow_dispatch:
+    inputs:
+      source_branch:
+        description: "Git branch containing the DEV automation code"
+        required: true
+        default: "dev"
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: dev-playwright-allure-publish
+  cancel-in-progress: false
+
+jobs:
+  dev-automation:
+    name: DEV desktop + mobile web automation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+
+    env:
+      CI: "true"
+      TEST_ENV: "dev"
+      SOURCE_BRANCH: ${{ github.event_name == 'workflow_dispatch' && inputs.source_branch || 'dev' }}
+      DEV_USERNAME: ${{ secrets.DEV_USERNAME }}
+      DEV_PASSWORD: ${{ secrets.DEV_PASSWORD }}
+      DEV_NEWPASSWORD: ${{ secrets.DEV_NEWPASSWORD }}
+      AWS_REGION: ${{ vars.AWS_REGION }}
+      AWS_REPORT_BUCKET: ${{ vars.AWS_REPORT_BUCKET }}
+      CLOUDFRONT_DISTRIBUTION_ID: ${{ vars.CLOUDFRONT_DISTRIBUTION_ID }}
+      CLOUDFRONT_DOMAIN: ${{ vars.CLOUDFRONT_DOMAIN }}
+
+    steps:
+      - name: Checkout DEV automation source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.source_branch || 'dev' }}
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+
+      - name: Set up Java for Allure Commandline
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install project dependencies
+        run: npm ci
+
+      - name: Install Playwright Chromium and OS dependencies
+        run: npx playwright install --with-deps chromium
+
+      - name: Validate required DEV credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "${DEV_USERNAME}" || -z "${DEV_PASSWORD}" ]]; then
+            echo "::error::Set DEV_USERNAME and DEV_PASSWORD in GitHub Actions secrets before running DEV automation."
+            exit 1
+          fi
+          echo "DEV credentials are configured."
+
+      - name: Run DEV desktop and mobile-web tests
+        id: tests
+        shell: bash
+        run: |
+          set +e
+          rm -rf allure-results
+          mkdir -p allure-results
+
+          npx playwright test --project=desktop --project=mobile
+          test_code=$?
+
+          echo "TEST_EXIT_CODE=${test_code}" >> "$GITHUB_ENV"
+          echo "Playwright exit code: ${test_code}"
+
+          # Do not stop here: Allure must still be generated and published on failures.
+          exit 0
+
+      - name: Configure temporary AWS credentials using GitHub OIDC
+        id: aws-auth
+        if: always()
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION || 'eu-west-1' }}
+          role-session-name: GitHubActions-DEV-Allure-${{ github.run_id }}
+
+      - name: Restore previous Allure 2 history from S3
+        if: always() && steps.aws-auth.outcome == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/allure-history"
+
+          # A successful list operation distinguishes an empty history from an AWS permission error.
+          aws s3api list-objects-v2 \
+            --bucket "$AWS_REPORT_BUCKET" \
+            --prefix "dev/latest/history/" \
+            --max-keys 1 \
+            --output json > "$RUNNER_TEMP/allure-history-list.json"
+
+          if node -e "const x=require(process.argv[1]); process.exit(x.Contents && x.Contents.length ? 0 : 1)" \
+            "$RUNNER_TEMP/allure-history-list.json"; then
+            aws s3 sync \
+              "s3://${AWS_REPORT_BUCKET}/dev/latest/history/" \
+              "$RUNNER_TEMP/allure-history/" \
+              --only-show-errors
+            echo "Previous Allure history restored."
+          else
+            echo "No previous Allure history exists yet. This is the first report."
+          fi
+
+      - name: Generate Allure report and metadata
+        id: generate-report
+        if: always()
+        shell: bash
+        run: |
+          set +e
+          mkdir -p allure-results allure-report
+
+          if [[ -d "$RUNNER_TEMP/allure-history" ]] && \
+             find "$RUNNER_TEMP/allure-history" -type f -print -quit | grep -q .; then
+            mkdir -p allure-results/history
+            cp -a "$RUNNER_TEMP/allure-history/." allure-results/history/
+          fi
+
+          node scripts/write-allure-metadata.cjs
+
+          result_count=$(find allure-results -maxdepth 1 -type f -name '*-result.json' | wc -l | tr -d ' ')
+          if [[ "$result_count" -eq 0 ]]; then
+            echo "::error::No Allure result JSON files were produced."
+            REPORT_EXIT_CODE=1
+          else
+            npx allure-commandline generate allure-results --clean -o allure-report
+            REPORT_EXIT_CODE=$?
+          fi
+
+          if [[ ! -f allure-report/index.html ]]; then
+            mkdir -p allure-report
+            cat > allure-report/index.html <<'HTML'
+          <!doctype html>
+          <html lang="en">
+          <head><meta charset="utf-8"><title>Allure report unavailable</title></head>
+          <body>
+            <h1>Allure report could not be generated</h1>
+            <p>Review the GitHub Actions run logs and the uploaded diagnostic artifacts.</p>
+          </body>
+          </html>
+          HTML
+            REPORT_EXIT_CODE=1
+          fi
+
+          echo "REPORT_EXIT_CODE=${REPORT_EXIT_CODE}" >> "$GITHUB_ENV"
+          echo "report_exit_code=${REPORT_EXIT_CODE}" >> "$GITHUB_OUTPUT"
+          echo "Allure report generation exit code: ${REPORT_EXIT_CODE}"
+          exit 0
+
+      - name: Publish unique and latest Allure reports to S3
+        id: publish
+        if: always() && steps.aws-auth.outcome == 'success' && steps.generate-report.outputs.report_exit_code == '0'
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          if [[ -z "$AWS_REPORT_BUCKET" || -z "$CLOUDFRONT_DISTRIBUTION_ID" || -z "$CLOUDFRONT_DOMAIN" ]]; then
+            echo "::error::Set AWS_REPORT_BUCKET, CLOUDFRONT_DISTRIBUTION_ID and CLOUDFRONT_DOMAIN as GitHub Actions variables."
+            exit 1
+          fi
+
+          if [[ ! -f allure-report/index.html ]]; then
+            echo "::error::Allure report index is missing; refusing to publish."
+            exit 1
+          fi
+
+          run_prefix="${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ID}"
+          build_path="dev/runs/${run_prefix}"
+          latest_path="dev/latest"
+
+          aws s3 sync allure-report "s3://${AWS_REPORT_BUCKET}/${build_path}/" --delete --only-show-errors
+          aws s3 sync allure-report "s3://${AWS_REPORT_BUCKET}/${latest_path}/" --delete --only-show-errors
+
+          aws cloudfront create-invalidation \
+            --distribution-id "$CLOUDFRONT_DISTRIBUTION_ID" \
+            --paths "/dev/latest/*"
+
+          latest_url="https://${CLOUDFRONT_DOMAIN}/dev/latest/index.html"
+          build_url="https://${CLOUDFRONT_DOMAIN}/${build_path}/index.html"
+
+          echo "ALLURE_LATEST_URL=${latest_url}" >> "$GITHUB_ENV"
+          echo "ALLURE_BUILD_URL=${build_url}" >> "$GITHUB_ENV"
+
+          echo "Latest Allure report: ${latest_url}"
+          echo "Build-specific Allure report: ${build_url}"
+
+      - name: Upload diagnostic artifacts to GitHub
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dev-playwright-allure-${{ github.run_number }}-${{ github.run_id }}
+          path: |
+            allure-report/
+            allure-results/
+            playwright-report/
+            playwright-report.json
+            test-results/
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Send Gmail execution notification
+        id: email
+        if: always()
+        shell: bash
+        env:
+          GMAIL_USERNAME: ${{ secrets.GMAIL_USERNAME }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          GMAIL_TO: ${{ secrets.GMAIL_TO }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$GMAIL_USERNAME" || -z "$GMAIL_APP_PASSWORD" || -z "$GMAIL_TO" ]]; then
+            echo "Gmail secrets are not fully configured; skipping email."
+            exit 0
+          fi
+
+          npm install --prefix "$RUNNER_TEMP/gmail-mailer" --no-save --no-package-lock nodemailer@7
+          NODE_PATH="$RUNNER_TEMP/gmail-mailer/node_modules" node scripts/send-gmail-notification.cjs
+
+      - name: Final pipeline result
+        if: always()
+        shell: bash
+        env:
+          AWS_AUTH_OUTCOME: ${{ steps.aws-auth.outcome }}
+          PUBLISH_OUTCOME: ${{ steps.publish.outcome }}
+        run: |
+          set -euo pipefail
+          test_code="${TEST_EXIT_CODE:-1}"
+          report_code="${REPORT_EXIT_CODE:-1}"
+
+          if [[ "$AWS_AUTH_OUTCOME" != "success" ]]; then
+            echo "::error::AWS OIDC authentication did not succeed."
+            exit 1
+          fi
+          if [[ "$PUBLISH_OUTCOME" != "success" ]]; then
+            echo "::error::Allure report publishing did not succeed."
+            exit 1
+          fi
+          if [[ "$report_code" != "0" ]]; then
+            echo "::error::Allure report generation failed."
+            exit 1
+          fi
+          if [[ "$test_code" != "0" ]]; then
+            echo "::error::Playwright tests failed. The Allure report was still published."
+            exit 1
+          fi
+
+          echo "DEV automation, Allure generation and AWS publishing completed successfully."

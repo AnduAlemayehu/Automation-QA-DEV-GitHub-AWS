@@ -1,0 +1,184 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >
+  DEV Allure report hosting: private S3 bucket, CloudFront OAC,
+  and a GitHub Actions OIDC role limited to the DEV report prefix.
+
+Parameters:
+  BucketName:
+    Type: String
+    Description: Globally unique S3 bucket name for DEV Allure reports.
+    AllowedPattern: "^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$"
+
+  GitHubOwner:
+    Type: String
+    Description: GitHub user or organization that owns the repository.
+
+  GitHubRepository:
+    Type: String
+    Description: GitHub repository name, without owner or .git suffix.
+
+  GitHubWorkflowBranch:
+    Type: String
+    Default: main
+    Description: >
+      The branch containing the workflow file and running the scheduled workflow.
+      This is normally the repository default branch, NOT the checked-out DEV source branch.
+
+  GitHubOidcProviderArn:
+    Type: String
+    Description: ARN returned by infra/aws/create-oidc-provider.sh.
+
+Resources:
+  ReportBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Ref BucketName
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        IgnorePublicAcls: true
+        BlockPublicPolicy: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      Tags:
+        - Key: Project
+          Value: Automation-QA
+        - Key: Environment
+          Value: DEV
+
+  ReportOriginAccessControl:
+    Type: AWS::CloudFront::OriginAccessControl
+    Properties:
+      OriginAccessControlConfig:
+        Name: !Sub "${AWS::StackName}-s3-oac"
+        Description: CloudFront-only read access to the private Allure report bucket.
+        OriginAccessControlOriginType: s3
+        SigningBehavior: always
+        SigningProtocol: sigv4
+
+  ReportDistribution:
+    Type: AWS::CloudFront::Distribution
+    Properties:
+      DistributionConfig:
+        Enabled: true
+        Comment: !Sub "DEV Allure reports for ${AWS::StackName}"
+        PriceClass: PriceClass_100
+        HttpVersion: http2
+        Origins:
+          - Id: PrivateS3AllureOrigin
+            DomainName: !GetAtt ReportBucket.RegionalDomainName
+            S3OriginConfig:
+              OriginAccessIdentity: ""
+            OriginAccessControlId: !GetAtt ReportOriginAccessControl.Id
+        DefaultCacheBehavior:
+          TargetOriginId: PrivateS3AllureOrigin
+          ViewerProtocolPolicy: redirect-to-https
+          AllowedMethods:
+            - GET
+            - HEAD
+          CachedMethods:
+            - GET
+            - HEAD
+          Compress: true
+          CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6
+        ViewerCertificate:
+          CloudFrontDefaultCertificate: true
+        Restrictions:
+          GeoRestriction:
+            RestrictionType: none
+
+  ReportBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref ReportBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: AllowCloudFrontReadOnlyForDevReports
+            Effect: Allow
+            Principal:
+              Service: cloudfront.amazonaws.com
+            Action: s3:GetObject
+            Resource: !Sub "${ReportBucket.Arn}/dev/*"
+            Condition:
+              StringEquals:
+                AWS:SourceArn: !Sub "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${ReportDistribution}"
+
+  GitHubActionsDeployRole:
+    Type: AWS::IAM::Role
+    Properties:
+      Description: GitHub Actions role for publishing DEV Allure reports only.
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !Ref GitHubOidcProviderArn
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                token.actions.githubusercontent.com:sub: !Sub "repo:${GitHubOwner}/${GitHubRepository}:ref:refs/heads/${GitHubWorkflowBranch}"
+      Policies:
+        - PolicyName: PublishDevAllureReports
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: ListOnlyDevReportObjects
+                Effect: Allow
+                Action:
+                  - s3:ListBucket
+                Resource: !GetAtt ReportBucket.Arn
+                Condition:
+                  StringLike:
+                    s3:prefix:
+                      - "dev/*"
+              - Sid: ReadPreviousDevLatestHistory
+                Effect: Allow
+                Action:
+                  - s3:GetObject
+                Resource: !Sub "${ReportBucket.Arn}/dev/latest/*"
+              - Sid: WriteAndReplaceDevReports
+                Effect: Allow
+                Action:
+                  - s3:PutObject
+                  - s3:DeleteObject
+                  - s3:AbortMultipartUpload
+                  - s3:ListMultipartUploadParts
+                Resource: !Sub "${ReportBucket.Arn}/dev/*"
+              - Sid: ListDevMultipartUploads
+                Effect: Allow
+                Action:
+                  - s3:ListBucketMultipartUploads
+                Resource: !GetAtt ReportBucket.Arn
+              - Sid: InvalidateOnlyThisCloudFrontDistribution
+                Effect: Allow
+                Action:
+                  - cloudfront:CreateInvalidation
+                Resource: !Sub "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${ReportDistribution}"
+
+Outputs:
+  ReportBucketName:
+    Description: Private S3 bucket used for DEV Allure reports.
+    Value: !Ref ReportBucket
+
+  GitHubActionsRoleArn:
+    Description: Add this value as the AWS_ROLE_ARN GitHub Actions variable.
+    Value: !GetAtt GitHubActionsDeployRole.Arn
+
+  CloudFrontDistributionId:
+    Description: Add this value as the CLOUDFRONT_DISTRIBUTION_ID GitHub Actions variable.
+    Value: !Ref ReportDistribution
+
+  CloudFrontDomainName:
+    Description: Add this value as the CLOUDFRONT_DOMAIN GitHub Actions variable.
+    Value: !GetAtt ReportDistribution.DomainName
+
+  LatestReportUrl:
+    Description: Latest DEV Allure report URL after the first successful run.
+    Value: !Sub "https://${ReportDistribution.DomainName}/dev/latest/index.html"

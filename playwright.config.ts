@@ -87,21 +87,7 @@ export default defineConfig({
               baseURL: "https://dev-desktop.freedemokit.com",
             },
           },
-
-          {
-            name: "api-test",
-
-            testDir: "./tests/api-test",
-
-            use: {
-              ...devices["Desktop Chrome"],
-
-              baseURL: "https://dev-desktop.freedemokit.com",
-            },
-          },
-        ]
-      : []),
-
+        
     {
       name: "mobile",
 
@@ -124,5 +110,22 @@ export default defineConfig({
         baseURL: "https://dev-desktop.freedemokit.com",
       },
     },
+
+         
+        ]
+      : []),
+
+     {
+            name: "api-test",
+
+            testDir: "./tests/api-test",
+
+            use: {
+              ...devices["Desktop Chrome"],
+
+              baseURL: "https://dev-desktop.freedemokit.com",
+            },
+          },
+
   ],
 });

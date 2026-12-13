@@ -73,6 +73,16 @@ jobs:
           fi
           echo "DEV credentials are configured."
 
+      # Authenticate BEFORE the long-running Playwright tests.
+      # If OIDC fails, the workflow fails early instead of waiting for the tests.
+      - name: Configure temporary AWS credentials using GitHub OIDC
+        id: aws-auth
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION || 'eu-west-1' }}
+          role-session-name: GitHubActions-DEV-Allure-${{ github.run_id }}
+
       - name: Run DEV desktop and mobile-web tests
         id: tests
         shell: bash
@@ -89,15 +99,6 @@ jobs:
 
           # Do not stop here: Allure must still be generated and published on failures.
           exit 0
-
-      - name: Configure temporary AWS credentials using GitHub OIDC
-        id: aws-auth
-        if: always()
-        uses: aws-actions/configure-aws-credentials@v4
-        with:
-          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
-          aws-region: ${{ vars.AWS_REGION || 'eu-west-1' }}
-          role-session-name: GitHubActions-DEV-Allure-${{ github.run_id }}
 
       - name: Restore previous Allure 2 history from S3
         if: always() && steps.aws-auth.outcome == 'success'
@@ -206,17 +207,15 @@ jobs:
           echo "Latest Allure report: ${latest_url}"
           echo "Build-specific Allure report: ${build_url}"
 
-      - name: Upload diagnostic artifacts to GitHub
+      # Keep the GitHub artifact small. The complete Allure report is published to S3.
+      - name: Upload diagnostic summary artifacts to GitHub
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: dev-playwright-allure-${{ github.run_number }}-${{ github.run_id }}
           path: |
-            allure-report/
-            allure-results/
-            playwright-report/
+            allure-report/widgets/summary.json
             playwright-report.json
-            test-results/
           if-no-files-found: ignore
           retention-days: 7
 

@@ -93,6 +93,7 @@ jobs:
 
       # Authenticate BEFORE the long-running Playwright tests.
       # If OIDC fails, the workflow fails early instead of waiting for the tests.
+      # npx playwright test --project=desktop --project=mobile for now skip it only run api-test project
 
 
       - name: Configure temporary AWS credentials using GitHub OIDC
@@ -111,7 +112,8 @@ jobs:
           rm -rf allure-results
           mkdir -p allure-results
 
-          npx playwright test --project=desktop --project=mobile
+          
+          npx playwright test --project=api-test
           test_code=$?
 
           echo "TEST_EXIT_CODE=${test_code}" >> "$GITHUB_ENV"

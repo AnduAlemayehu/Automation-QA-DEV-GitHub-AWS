@@ -1,7 +1,7 @@
 {
   "config": {
-    "configFile": "C:\\Users\\andua\\OneDrive\\Desktop\\Multimatrix\\Automation-QA\\playwright.config.ts",
-    "rootDir": "C:/Users/andua/OneDrive/Desktop/Multimatrix/Automation-QA/tests",
+    "configFile": "C:\\Users\\andua\\OneDrive\\Desktop\\Automation-QA-DEV-GitHub-AWS\\playwright.config.ts",
+    "rootDir": "C:/Users/andua/OneDrive/Desktop/Automation-QA-DEV-GitHub-AWS/tests",
     "forbidOnly": false,
     "fullyParallel": false,
     "globalSetup": null,
@@ -10,17 +10,21 @@
     "grep": {},
     "grepInvert": null,
     "maxFailures": 0,
-    "metadata": {},
+    "metadata": {
+      "actualWorkers": 1
+    },
     "preserveOutput": "always",
     "projects": [
       {
-        "outputDir": "C:/Users/andua/OneDrive/Desktop/Multimatrix/Automation-QA/test-results",
+        "outputDir": "C:/Users/andua/OneDrive/Desktop/Automation-QA-DEV-GitHub-AWS/test-results",
         "repeatEach": 1,
         "retries": 0,
-        "metadata": {},
+        "metadata": {
+          "actualWorkers": 1
+        },
         "id": "security-desktop",
         "name": "security-desktop",
-        "testDir": "C:/Users/andua/OneDrive/Desktop/Multimatrix/Automation-QA/tests/security/desktop",
+        "testDir": "C:/Users/andua/OneDrive/Desktop/Automation-QA-DEV-GitHub-AWS/tests/security/desktop",
         "testIgnore": [],
         "testMatch": [
           "**/*.@(spec|test).?(c|m)[jt]s?(x)"
@@ -28,13 +32,15 @@
         "timeout": 120000
       },
       {
-        "outputDir": "C:/Users/andua/OneDrive/Desktop/Multimatrix/Automation-QA/test-results",
+        "outputDir": "C:/Users/andua/OneDrive/Desktop/Automation-QA-DEV-GitHub-AWS/test-results",
         "repeatEach": 1,
         "retries": 0,
-        "metadata": {},
+        "metadata": {
+          "actualWorkers": 1
+        },
         "id": "api-test",
         "name": "api-test",
-        "testDir": "C:/Users/andua/OneDrive/Desktop/Multimatrix/Automation-QA/tests/api-test",
+        "testDir": "C:/Users/andua/OneDrive/Desktop/Automation-QA-DEV-GitHub-AWS/tests/api-test",
         "testIgnore": [],
         "testMatch": [
           "**/*.@(spec|test).?(c|m)[jt]s?(x)"
@@ -42,13 +48,15 @@
         "timeout": 120000
       },
       {
-        "outputDir": "C:/Users/andua/OneDrive/Desktop/Multimatrix/Automation-QA/test-results",
+        "outputDir": "C:/Users/andua/OneDrive/Desktop/Automation-QA-DEV-GitHub-AWS/test-results",
         "repeatEach": 1,
         "retries": 0,
-        "metadata": {},
+        "metadata": {
+          "actualWorkers": 1
+        },
         "id": "mobile",
         "name": "mobile",
-        "testDir": "C:/Users/andua/OneDrive/Desktop/Multimatrix/Automation-QA/tests/mobile",
+        "testDir": "C:/Users/andua/OneDrive/Desktop/Automation-QA-DEV-GitHub-AWS/tests/mobile",
         "testIgnore": [],
         "testMatch": [
           "**/*.@(spec|test).?(c|m)[jt]s?(x)"
@@ -56,13 +64,15 @@
         "timeout": 120000
       },
       {
-        "outputDir": "C:/Users/andua/OneDrive/Desktop/Multimatrix/Automation-QA/test-results",
+        "outputDir": "C:/Users/andua/OneDrive/Desktop/Automation-QA-DEV-GitHub-AWS/test-results",
         "repeatEach": 1,
         "retries": 0,
-        "metadata": {},
+        "metadata": {
+          "actualWorkers": 1
+        },
         "id": "desktop",
         "name": "desktop",
-        "testDir": "C:/Users/andua/OneDrive/Desktop/Multimatrix/Automation-QA/tests/desktop",
+        "testDir": "C:/Users/andua/OneDrive/Desktop/Automation-QA-DEV-GitHub-AWS/tests/desktop",
         "testIgnore": [],
         "testMatch": [
           "**/*.@(spec|test).?(c|m)[jt]s?(x)"
@@ -83,7 +93,7 @@
         null
       ],
       [
-        "C:\\Users\\andua\\OneDrive\\Desktop\\Multimatrix\\Automation-QA\\node_modules\\allure-playwright\\dist\\cjs\\index.js",
+        "C:\\Users\\andua\\OneDrive\\Desktop\\Automation-QA-DEV-GitHub-AWS\\node_modules\\allure-playwright\\dist\\cjs\\index.js",
         {
           "resultsDir": "allure-results"
         }
@@ -110,15 +120,15 @@
   },
   "suites": [
     {
-      "title": "mobile\\mobile-user-account-login.spec.ts",
-      "file": "mobile/mobile-user-account-login.spec.ts",
+      "title": "api-test\\mobile-user-account-login.spec.ts",
+      "file": "api-test/mobile-user-account-login.spec.ts",
       "column": 0,
       "line": 0,
       "specs": [],
       "suites": [
         {
           "title": "Mobile - User Account Login",
-          "file": "mobile/mobile-user-account-login.spec.ts",
+          "file": "api-test/mobile-user-account-login.spec.ts",
           "line": 9,
           "column": 6,
           "specs": [
@@ -133,14 +143,84 @@
                   "timeout": 120000,
                   "annotations": [],
                   "expectedStatus": "passed",
-                  "projectId": "mobile",
-                  "projectName": "mobile",
-                  "results": [],
-                  "status": "skipped"
+                  "projectId": "api-test",
+                  "projectName": "api-test",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 19642,
+                      "errors": [],
+                      "stdout": [
+                        {
+                          "text": "\n================================\n"
+                        },
+                        {
+                          "text": "📱 MOBILE USER LOGIN TEST\n"
+                        },
+                        {
+                          "text": "================================\n\n"
+                        },
+                        {
+                          "text": "📱 Mobile UI Version detected: V2\n"
+                        },
+                        {
+                          "text": "📱 Login test running against V2\n"
+                        },
+                        {
+                          "text": "🔐 V2 login flow\n"
+                        },
+                        {
+                          "text": "✅ V2 Age Verification displayed\n"
+                        },
+                        {
+                          "text": "✅ V2 Age Verification completed\n"
+                        },
+                        {
+                          "text": "🔐 Opening Mobile Login...\n"
+                        },
+                        {
+                          "text": "⏳ Waiting for Mobile Home UI...\n"
+                        },
+                        {
+                          "text": "✅ Mobile login successful\n"
+                        },
+                        {
+                          "text": "⏱ Login completed in 1.21 seconds\n"
+                        },
+                        {
+                          "text": "\n================================\n"
+                        },
+                        {
+                          "text": "✅ V2 LOGIN TEST COMPLETED\n"
+                        },
+                        {
+                          "text": "================================\n\n"
+                        }
+                      ],
+                      "stderr": [],
+                      "retry": 0,
+                      "steps": [
+                        {
+                          "title": "Login using V2 UI",
+                          "duration": 1207
+                        },
+                        {
+                          "title": "Verify login success",
+                          "duration": 1891
+                        }
+                      ],
+                      "startTime": "2026-12-13T14:53:11.838Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
                 }
               ],
-              "id": "b7236eb4c57d004454b1-b43ed72d73859ad41eee",
-              "file": "mobile/mobile-user-account-login.spec.ts",
+              "id": "b7236eb4c57d004454b1-0318f31c3b4eab1779af",
+              "file": "api-test/mobile-user-account-login.spec.ts",
               "line": 15,
               "column": 7
             }
@@ -151,10 +231,10 @@
   ],
   "errors": [],
   "stats": {
-    "startTime": "2026-12-10T14:08:29.248Z",
-    "duration": 1178.4039999999986,
-    "expected": 0,
-    "skipped": 1,
+    "startTime": "2026-12-13T14:53:05.229Z",
+    "duration": 27201.860999999997,
+    "expected": 1,
+    "skipped": 0,
     "unexpected": 0,
     "flaky": 0
   }

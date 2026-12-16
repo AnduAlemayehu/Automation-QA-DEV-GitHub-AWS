@@ -258,6 +258,135 @@ jobs:
 
           npm install --prefix "$RUNNER_TEMP/gmail-mailer" --no-save --no-package-lock nodemailer@7
           NODE_PATH="$RUNNER_TEMP/gmail-mailer/node_modules" node scripts/send-gmail-notification.cjs
+      
+      - name: Send Telegram QA Dashboard
+        if: always()
+        shell: bash
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TEST_EXIT_CODE: ${{ env.TEST_EXIT_CODE }}
+          REPORT_EXIT_CODE: ${{ env.REPORT_EXIT_CODE }}
+          PUBLISH_OUTCOME: ${{ steps.publish.outcome }}
+          ALLURE_LATEST_URL: ${{ env.ALLURE_LATEST_URL }}
+          ALLURE_BUILD_URL: ${{ env.ALLURE_BUILD_URL }}
+        run: |
+          set -euo pipefail
+
+          if [[ -z "$TELEGRAM_BOT_TOKEN" || -z "$TELEGRAM_CHAT_ID" ]]; then
+            echo "Telegram secrets missing. Skipping notification."
+            exit 0
+          fi
+
+          SUMMARY="allure-report/widgets/summary.json"
+
+          if [[ -f "$SUMMARY" ]]; then
+            TOTAL=$(jq -r '.statistic.total // .stats.total // 0' "$SUMMARY")
+            PASSED=$(jq -r '.statistic.passed // .stats.passed // 0' "$SUMMARY")
+            FAILED=$(jq -r '((.statistic.failed // .stats.failed // 0) + (.statistic.broken // .stats.broken // 0))' "$SUMMARY")
+            SKIPPED=$(jq -r '.statistic.skipped // .stats.skipped // 0' "$SUMMARY")
+            FLAKY=$(jq -r '.statistic.flaky // .stats.flaky // 0' "$SUMMARY")
+          else
+            TOTAL=0
+            PASSED=0
+            FAILED=0
+            SKIPPED=0
+            FLAKY=0
+          fi
+
+          if (( TOTAL > 0 )); then
+            PASS_RATE=$(awk -v p="$PASSED" -v t="$TOTAL" 'BEGIN {printf "%.1f", (p/t)*100}')
+            FAIL_RATE=$(awk -v f="$FAILED" -v t="$TOTAL" 'BEGIN {printf "%.1f", (f/t)*100}')
+          else
+            PASS_RATE="0.0"
+            FAIL_RATE="0.0"
+          fi
+
+          if [[ "${TEST_EXIT_CODE:-1}" == "0" ]]; then
+            STATUS="PASSED"
+            STATUS_ICON="✅"
+          else
+            STATUS="FAILED"
+            STATUS_ICON="❌"
+          fi
+
+          if [[ "${REPORT_EXIT_CODE:-1}" != "0" ]]; then
+            REPORT_STATUS="Unavailable"
+          else
+            REPORT_STATUS="Generated"
+          fi
+
+          if [[ "$PUBLISH_OUTCOME" == "success" ]]; then
+            PUBLISH_STATUS="Published"
+          else
+            PUBLISH_STATUS="Not published"
+          fi
+
+          BRANCH="${SOURCE_BRANCH:-dev}"
+          BUILD_URL="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          ALLURE_URL="${ALLURE_BUILD_URL:-${ALLURE_LATEST_URL:-}}"
+
+          MESSAGE=$(cat <<EOF
+          <b>🚀 AUTOMATION-QA | EXECUTION REPORT</b>
+
+          ${STATUS_ICON} <b>Execution Status: ${STATUS}</b>
+
+          <b>📊 TEST RESULTS</b>
+          ━━━━━━━━━━━━━━━
+          🧪 Total Tests: <b>${TOTAL}</b>
+          ✅ Passed: <b>${PASSED}</b>
+          ❌ Failed / Broken: <b>${FAILED}</b>
+          ⏭ Skipped: <b>${SKIPPED}</b>
+          🔄 Flaky: <b>${FLAKY}</b>
+
+          <b>📈 QUALITY METRICS</b>
+          ━━━━━━━━━━━━━━━
+          🟢 Pass Rate: <b>${PASS_RATE}%</b>
+          🔴 Failure Rate: <b>${FAIL_RATE}%</b>
+
+          <b>⚙️ EXECUTION DETAILS</b>
+          ━━━━━━━━━━━━━━━
+          🌍 Environment: <b>DEV</b>
+          🌿 Branch: <b>${BRANCH}</b>
+          🖥 Platform: Ubuntu 24.04
+          🌐 Browser: Chromium
+          📦 Build: <b>#${GITHUB_RUN_NUMBER}</b>
+          📋 Allure Report: <b>${REPORT_STATUS}</b>
+          ☁️ AWS Publishing: <b>${PUBLISH_STATUS}</b>
+
+          <b>🔗 REPORTS &amp; DETAILS</b>
+          <a href="${BUILD_URL}">Open GitHub Actions Run</a>
+          EOF
+          )
+
+          if [[ -n "$ALLURE_URL" ]]; then
+            MESSAGE="${MESSAGE}
+          <a href=\"${ALLURE_URL}\">📊 Open Full Allure Dashboard</a>"
+          fi
+
+          MESSAGE="${MESSAGE}
+
+          <i>Automated QA notification · GitHub Actions</i>"
+
+          PAYLOAD=$(jq -n \
+            --arg chat_id "$TELEGRAM_CHAT_ID" \
+            --arg text "$MESSAGE" \
+            '{
+              chat_id: $chat_id,
+              text: $text,
+              parse_mode: "HTML",
+              disable_web_page_preview: true
+            }')
+
+          RESPONSE=$(curl --fail-with-body -sS \
+            -X POST \
+            "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+            -H "Content-Type: application/json" \
+            -d "$PAYLOAD")
+
+          echo "$RESPONSE" | jq -e '.ok == true' > /dev/null
+
+          echo "Telegram QA dashboard notification sent successfully."
 
       - name: Final pipeline result
         if: always()

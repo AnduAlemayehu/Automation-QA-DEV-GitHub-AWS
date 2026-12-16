@@ -261,6 +261,7 @@ jobs:
       
       - name: Send Telegram QA Dashboard
         if: always()
+        continue-on-error: true
         shell: bash
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}

@@ -1,0 +1,23 @@
+name: Telegram Channel ID Discovery
+
+on:
+  workflow_dispatch:
+
+jobs:
+  discover-channel:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Find Telegram channel ID
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+        run: |
+          RESPONSE=$(curl -sS \
+            "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/getUpdates")
+
+          echo "$RESPONSE" | jq -r '
+            .result[]
+            | select(.channel_post.chat.title == "Automation-QA Notifications")
+            | .channel_post.chat
+            | "Channel: \(.title) | ID: \(.id)"
+          '
